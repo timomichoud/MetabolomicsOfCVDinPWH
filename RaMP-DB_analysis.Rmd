@@ -1,0 +1,89 @@
+---
+title: "RaMP-DB_analysis"
+output: html_document
+---
+
+```{r}
+install.packages("devtools")
+library(devtools)
+install_github("ncats/RAMP-DB")
+library(RaMP)
+
+if(!require("DT")) install.packages("DT")
+library(DT) # for prettier tables in vignette
+if(!require("dplyr")) install.packages("dplyr")
+library(dplyr)
+if(!require("magrittr")) install.packages("magrittr")
+library(magrittr)
+library(tidytext)
+
+rampDB <- RaMP()
+```
+
+```{r, warning=FALSE}
+top_metab = get_top_metabolites(signif_modules, geneModuleMembership, min_MM = 0.7)
+input_met = gsub("HMDB", "hmdb:HMDB", map_ion_to_hmdb(unique(res$significant_metabolites)))
+#input_met = gsub("HMDB", "hmdb:HMDB",hmdb_ME14)
+input_met
+```
+
+```{r}
+# Retrieve pathways containing these analytes:
+mypathways <- data.frame(getPathwayFromAnalyte(input_met, db=rampDB))
+print(paste("Number of Unique Pathways Returned for All Analytes:",
+            length(unique(mypathways$pathwayId))))
+lapply(unique(mypathways$commonName), function(x) {
+        (paste("Number of Unique Pathways Returned for",x,":",
+                length(unique(mypathways[which(mypathways$commonName==x),]$pathwayId))))})
+
+
+table(mypathways$pathwayName)
+```
+
+```{r}
+pathways.enriched <- runEnrichPathways(analytes = input_met , 
+  db=rampDB)
+filtered.pathways.enriched <- filterEnrichResults(enrichResults=pathways.enriched, 
+    pValType = 'fdr', pValCutoff=0.05)
+clusters <- findCluster(filtered.pathways.enriched,
+  percAnalyteOverlap = 0.2, percPathwayOverlap = 0.2, db=rampDB)
+
+```
+
+```{r}
+plotPathwayResults(pathwaysSig=clusters,  interactive = TRUE, db=rampDB, textSize = 8)
+```
+
+# Reactions
+
+```{r}
+chemical.classes <- getChemClass(mets = input_met, db=rampDB)
+metabolite.classes <- as.data.frame(chemical.classes$met_classes)
+datatable(metabolite.classes)
+```
+
+```{r}
+chemical.properties <- getChemicalProperties(input_met, db=rampDB)
+chemical.data <- chemical.properties$chem_props
+datatable(chemical.data)
+```
+
+```{r}
+chemical.classes <- getChemClass(mets = input_met, db=rampDB)
+metabolite.classes <- as.data.frame(chemical.classes$met_classes)
+datatable(metabolite.classes)
+```
+
+
+
+```{r}
+chemClass.enrichment <- runEnrichChemClass(mets = input_met[1:3], db=rampDB)
+names(chemClass.enrichment)
+```
+
+```{r}
+classy_fire_classes <- chemClass.enrichment$ClassyFire_sub_class
+datatable(classy_fire_classes)
+```
+
+

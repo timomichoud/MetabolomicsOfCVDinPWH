@@ -1,0 +1,124 @@
+---
+title: "DEGvsWGCNA"
+output: html_document
+---
+
+!!! Assuming you've run DEG and WGCNA files to have up-to-date results on same data !!!
+
+```{r}
+library(dplyr)
+library(VennDiagram)
+library(eulerr)
+```
+
+```{r}
+metabolomics_ = as.data.frame(read_csv('../data/metabolomics_study/group1/metabolomics_ischem_cardio_after.csv'))
+rownames(metabolomics_) = metabolomics_$patient_id
+classes = subset(metabolomics_, select=1:2)
+metabolomics_ = subset(metabolomics_, select=-c(1:2))
+test <- colSums(is.na(metabolomics_))
+test_f <- test[test > 0.2*nrow(metabolomics_)]
+print(names(test_f))
+metabolomics_ = apply(metabolomics_, 2, function(x) {
+  x[is.na(x)] <- min(x, na.rm = TRUE) / 2
+  return(x)
+})
+```
+
+
+
+# scaling and log transform
+```{r}
+#Standardization
+df_clean_scaled<-data.frame(apply(metabolomics_, 2, function(x) scale(x, center = TRUE, scale = TRUE)))
+#df_clean_scaled <- cbind(IID =rownames(df_intensities), df_clean_scaled)
+#df_clean_scaled <- cbind(FID =rownames(df_intensities), df_clean_scaled)
+```
+
+
+```{r}
+#df_log<-metabolomics%>% mutate_if(is.numeric, funs(log(., base = 10)))
+df_log = log10(metabolomics_)
+df_log<-data.frame(apply(df_log, 2, function(x) scale(x, center = TRUE, scale = FALSE)),row.names = rownames(metabolomics_))
+
+metabolomics = df_log # pareto_scale(df_log) if want pareto scaling
+#df_log <- cbind(IID =rownames(df_intensities), df_log )
+#df_log <- cbind(FID =rownames(df_intensities), df_log )
+```
+
+
+```{r}
+DEG_res = subset(DEG_res_ischem_card, P.Value <0.05)
+DEG_res
+```
+
+```{r}
+WGCNA_res = WGCNA_res_cons3dat_ischem_cardio
+WGCNA_res = unique(WGCNA_res[c("metabolite", "module")])
+```
+
+```{r}
+
+module_ids = split(WGCNA_res$metabolite, WGCNA_res$module)
+module_ids$DEG = rownames(DEG_res)
+module_ids$highNA = names(test_f)
+module_ids
+```
+
+```{r}
+library("ggVennDiagram")
+ggVennDiagram(module_ids, label_alpha = 0) +
+  scale_fill_gradient(
+    low = "white",
+    high = "red"
+  )
+```
+
+```{r}
+euler(module_ids)
+fit3 <- euler(module_ids, shape = "ellipse")
+plot(fit3,quantities = TRUE)
+```
+
+```{r}
+upset(fromExpression(fit3$original.values), 
+      nsets = 6, 
+      order.by = "freq", 
+      decreasing = T, 
+      mb.ratio = c(0.5, 0.5),
+      number.angles = 0, 
+      text.scale = 1.5, 
+      point.size = 4, 
+      line.size = 1.75
+      )
+```
+
+```{r}
+# module_ids$ME50  gives 1  (Idx_1187) with significant difference
+# module_ids$ME1  gives 1  (Idx_1434) with significant difference
+
+selected_metab = c(intersect(module_ids$DEG, module_ids$ME1))
+
+par(mar=c(8,5,4,2))
+df_plot <- metabolomics %>%
+  select(all_of(selected_metab)) %>%      # keep only selected modules
+  mutate(group = classes$group) %>%         # add group info
+  pivot_longer(
+    -group,
+    names_to = "module",
+    values_to = "value"
+  )
+ggplot(df_plot, aes(x = group, y = value, fill = group)) +
+  geom_boxplot() +
+  facet_wrap(~ module, scales = "free_y") +
+  stat_compare_means(method ="wilcox.test",label="p.format",label.x.npc="center", label.y.npc="bottom") +
+  theme_bw() +
+  scale_x_discrete(breaks=c("cad","control"),labels=c("Case", "Control")) +
+  theme(legend.position = "none") +
+  labs(title = "Selected metabolite expression by group")
+```
+
+```{r}
+hist(metabolomics$Idx_1469)
+```
+

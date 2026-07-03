@@ -1,0 +1,337 @@
+---
+title: "DEG"
+output: html_document
+---
+
+
+```{r}
+library(limma)
+library(data.table)
+library(ggplot2)
+library(tidyverse)
+library(Seurat)
+library(DESeq2)
+library(IMIFA)
+```
+
+# metab study
+
+```{r}
+metabolomics_ = as.data.frame(read_csv('../data/metabolomics_study/whole/metabolomics_th_emb_V_whole.csv'))
+
+classes = subset(metabolomics_, select=1:2)
+metabolomics_ = subset(metabolomics_, select=-c(1:2))
+metabolomics_ = apply(metabolomics_, 2, function(x) {
+  x[is.na(x)] <- min(x, na.rm = TRUE) / 2
+  return(x)
+})
+
+#na_smhrp = rownames(metab_ccta)[!is.na(metab_ccta$soft_mixed_hrp_case)]
+#expressions = subset(expressions,select = na_smhrp)
+design = model.matrix(~ 0 + group, data = classes)
+#colnames(design) <- c(levels(classes$group))
+
+```
+
+# scaling and log transform
+```{r}
+#Standardization
+df_clean_scaled<-data.frame(apply(metabolomics_, 2, function(x) scale(x, center = TRUE, scale = TRUE)))
+#df_clean_scaled <- cbind(IID =rownames(df_intensities), df_clean_scaled)
+#df_clean_scaled <- cbind(FID =rownames(df_intensities), df_clean_scaled)
+
+#df_log<-metabolomics%>% mutate_if(is.numeric, funs(log(., base = 10)))
+df_log = log10(metabolomics_)
+#df_log<-data.frame(apply(df_log, 2, function(x) scale(x, center = TRUE, scale = FALSE)))
+#df_log = vst(df_log)
+metabolomics = t(df_log)
+```
+
+```{r}
+fit <- lmFit(metabolomics, design)
+```
+
+```{r}
+contrast.matrix <- makeContrasts(
+  Disease_vs_Control = groupcase - groupcontrol,
+  levels = design
+)
+```
+
+```{r}
+fit2 <- contrasts.fit(fit, contrast.matrix)
+fit2 <- eBayes(fit2)
+```
+
+```{r}
+DEG_res_thr_emb_v <- topTable(fit2, coef = "Disease_vs_Control", number = Inf)
+DEG_res_thr_emb_v$formula <- map_ion_to_label(rownames(DEG_res_thr_emb_v), label_col = "formula")
+DEG_res_thr_emb_v
+```
+
+```{r}
+ggplot(DEG_res_thr_emb_v, aes(x = logFC, y = -log10(P.Value))) +
+  geom_point(alpha = 0.6) +
+  #geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "red") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "blue") +
+  theme_minimal() +
+  xlab("Log2 Fold Change") +
+  ylab("-log10(P.Value)")
+```
+
+```{r}
+volcano = ggplot(DEG_res_thr_emb_v, aes(x = logFC, y = -log10(adj.P.Val))) +
+  geom_point(aes(color = adj.P.Val < 0.05),
+             alpha = 0.8, size=2.5) +
+  scale_color_manual(values = c("grey70", "red"),
+                     name   = "",
+                     labels = c("Non significant", "Adjusted p-value < 0.05")) +
+  geom_vline(xintercept = c(-0.5, 0.5), linetype = "dashed", color = "darkblue") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "darkred") +
+  ylim(0,4) +
+  geom_text_repel(
+    data = subset(DEG_res_thr_emb_v, adj.P.Val < 0.05),
+    aes(label = formula),
+    size = 5,
+    max.overlaps = 20
+  ) +
+  labs(
+    #x = "log2 Fold Change",
+    y = expression(-log[10]("Adjusted p-value"))
+  ) +
+  theme_classic()+
+  theme(
+    axis.title = element_text(size = 14),   # noms des axes (logFC, -log10(adj.P.Val))
+    axis.text  = element_text(size = 12)    # labels des graduations (chiffres)
+  )
+ggsave("../Figures/DEG/Volcano_thr_emb_v.png")
+volcano
+```
+
+```{r}
+selected_metab = rownames(DEG_res_thr_emb_v %>% filter(adj.P.Val<0.05))
+
+par(mar=c(8,5,4,2))
+df_plot <- as.data.frame(t(metabolomics)) %>%
+  select(all_of(selected_metab)) %>%      # keep only selected modules
+  mutate(group = classes$group) %>%         # add group info
+  pivot_longer(
+    -group,
+    names_to = "module",
+    values_to = "value"
+  )
+boxplots = ggplot(df_plot, aes(x = group, y = value, fill = group)) +
+  geom_boxplot() +
+  facet_wrap(~ module, scales = "free_y") +
+  stat_compare_means(method ="wilcox.test",label="p.format",label.x.npc="center", label.y.npc="bottom") +
+  theme_bw() +
+  theme(legend.position = "none") +
+  labs(title = "Selected metabolite expression by group")
+ggsave("../Figures/DEG/boxplots_thr_emb_v_p005.png")
+boxplots
+```
+
+```{r}
+hist(DEG_res_thr_emb_v$P.Value)
+hist(DEG_res_thr_emb_v$adj.P.Val)
+```
+
+
+# Inference analysis
+
+```{r}
+hist(DEG_res_thr_emb_v$P.Value, breaks = 50)
+```
+
+
+```{r}
+qqt(fit2$t, df = fit2$df.total)
+```
+
+
+```{r}
+plotSA(fit2)
+```
+
+```{r}
+plot(fit2$Amean, fit2$residuals[,1],
+     xlab = "Fitted (Amean)",
+     ylab = "Residuals",
+     main = "Residuals vs Fitted")
+abline(h = 0, col = "red")
+```
+
+
+# CCTA
+
+```{r}
+metab_ccta = as.data.frame(read_csv('data/metab_ccta.csv'))
+rownames(metab_ccta) = metab_ccta[[1]]
+metab_ccta = subset(metab_ccta, select = -1)
+metab_ccta$soft_mixed_hrp_case = factor(ifelse(metab_ccta$soft_mixed_hrp_case, "SMHRP", "Control"))
+metab_ccta$calc_case = factor(ifelse(metab_ccta$calc_case, "Calc", "Control"))
+```
+
+# Calcification
+
+```{r}
+expressions = t(metab_ccta[, grepl("Idx", names(metab_ccta))])
+expressions = t(apply(expressions, 1, function(x) {
+  x[is.na(x)] <- median(x, na.rm = TRUE)
+  return(x)
+}))
+
+expressions = expressions[names(sort(apply(expressions, 1, var, na.rm = TRUE), decreasing = TRUE)),]
+
+na_calc = rownames(metab_ccta)[!is.na(metab_ccta$calc_case)]
+expressions = subset(expressions,select = na_calc)
+design = model.matrix(~ 0 + calc_case + SEX + AGE + BORN + HEIGHT + ETHNICITY, data = metab_ccta)
+colnames(design) <- c(levels(metab_ccta$calc_case),'SEX','AGE','BORN','HEIGHT' ,'ETHNICITY')
+```
+
+```{r}
+summary(t(expressions[1:5,]))
+```
+
+
+```{r}
+fit <- lmFit(expressions, design)
+```
+
+```{r}
+contrast.matrix <- makeContrasts(
+  Disease_vs_Control = Calc - Control,
+  levels = design
+)
+```
+
+```{r}
+fit2 <- contrasts.fit(fit, contrast.matrix)
+fit2 <- eBayes(fit2)
+```
+
+```{r}
+results <- topTable(fit2, coef = "Disease_vs_Control", number = Inf)
+results
+```
+
+```{r}
+ggplot(results, aes(x = logFC, y = -log10(P.Value))) +
+  geom_point(alpha = 0.6) +
+  #geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "red") +
+  #geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "blue") +
+  theme_minimal() +
+  xlab("Log2 Fold Change") +
+  ylab("-log10(FDR)")
+```
+
+```{r}
+ggplot(results, aes(x = logFC, y = -log10(P.Value))) +
+  geom_point(aes(color = P.Value < 0.05 & abs(logFC) > 1),
+             alpha = 0.8) +
+  scale_color_manual(values = c("grey70", "red")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_classic()
+```
+
+```{r}
+hist(results$P.Value)
+hist(results$adj.P.Val)
+```
+
+
+# SMHRP
+
+```{r}
+expressions = t(metab_ccta[, grepl("Idx", names(metab_ccta))])
+expressions = t(apply(expressions, 1, function(x) {
+  x[is.na(x)] <- median(x, na.rm = TRUE)
+  return(x)
+}))
+
+#expressions = expressions[names(sort(apply(expressions, 1, var, na.rm = TRUE), decreasing = TRUE)),][1:1000,]
+
+na_smhrp = rownames(metab_ccta)[!is.na(metab_ccta$soft_mixed_hrp_case)]
+expressions = subset(expressions,select = na_smhrp)
+design = model.matrix(~ 0 + soft_mixed_hrp_case + SEX + AGE + BORN + HEIGHT + ETHNICITY, data = metab_ccta)
+colnames(design) <- c(levels(metab_ccta$soft_mixed_hrp_case),'SEX','AGE','BORN','HEIGHT' ,'ETHNICITY')
+```
+
+```{r}
+fit <- lmFit(expressions, design)
+```
+
+```{r}
+contrast.matrix <- makeContrasts(
+  Disease_vs_Control = SMHRP - Control,
+  levels = design
+)
+```
+
+```{r}
+fit2 <- contrasts.fit(fit, contrast.matrix)
+fit2 <- eBayes(fit2)
+```
+
+```{r}
+results <- topTable(fit2, coef = "Disease_vs_Control", number = Inf)
+results
+```
+
+```{r}
+ggplot(results, aes(x = logFC, y = -log10(P.Value))) +
+  geom_point(alpha = 0.6) +
+  #geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "red") +
+  #geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "blue") +
+  theme_minimal() +
+  xlab("Log2 Fold Change") +
+  ylab("-log10(P.Value)")
+```
+
+```{r}
+ggplot(results, aes(x = logFC, y = -log10(P.Value))) +
+  geom_point(aes(color = P.Value < 0.05 & abs(logFC) > 1),
+             alpha = 0.8) +
+  scale_color_manual(values = c("grey70", "red")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_classic()
+```
+
+```{r}
+hist(results$P.Value)
+hist(results$adj.P.Val)
+```
+```{r}
+fit
+```
+```{r}
+fit2
+```
+
+# Inference analysis
+
+```{r}
+hist(results$P.Value, breaks = 50)
+```
+
+
+```{r}
+qqt(fit2$t, df = fit2$df.total)
+```
+
+
+```{r}
+plotSA(fit2)
+```
+
+```{r}
+plot(fit2$Amean, fit2$residuals[,1],
+     xlab = "Fitted (Amean)",
+     ylab = "Residuals",
+     main = "Residuals vs Fitted")
+abline(h = 0, col = "red")
+```
+
+

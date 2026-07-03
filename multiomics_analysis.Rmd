@@ -1,0 +1,245 @@
+---
+title: "multiomics_analysis"
+output: html_document
+---
+
+```{r}
+library(MOFA2)
+library(MOFAdata)
+library(data.table)
+library(ggplot2)
+library(tidyverse)
+library(Seurat)
+```
+
+```{r}
+metab = as.data.frame(read_csv('data/metabolomics_shared.csv'))
+rownames(metab) = metab[[1]]
+metab = as.matrix(metab[,-1])
+# Impute per metabolite
+metab <- t(apply(metab, 1, function(x) {
+  x[is.na(x)] <- min(x, na.rm = TRUE) / 2
+  return(x)
+}))
+
+#print(any(metab < 0, na.rm = TRUE))
+# Log transform with pseudocount
+#metab <- log2(metab + 1e-6)
+
+# Scale (important for MOFA)
+#metab_norm <- t(scale(t(metab)))
+```
+```{r}
+# sort(apply(metab, 1, var, na.rm = TRUE), decreasing = TRUE)
+metab_hvar = metab[names(sort(apply(metab, 1, var, na.rm = TRUE), decreasing = TRUE)),][1:1000,]
+```
+
+
+```{r}
+proteo = as.data.frame(read_csv('data/proteomics_shared.csv'))
+rownames(proteo) = proteo[[1]]
+proteo = as.matrix(proteo[,-1])
+#proteo_norm <- log2(proteo)
+proteo <- t(scale(t(proteo)))
+```
+
+```{r}
+multi = list(Metabolomics=metab_hvar, Proteomics=proteo)
+```
+
+
+```{r}
+lapply(multi, dim)
+```
+
+
+```{r}
+MOFAobject <- create_mofa(multi)
+MOFAobject
+```
+
+```{r}
+plot_data_overview(MOFAobject)
+```
+
+```{r}
+data_opts <- get_default_data_options(MOFAobject)
+data_opts
+```
+
+```{r}
+model_opts <- get_default_model_options(MOFAobject)
+model_opts$num_factors <- 15
+
+model_opts
+```
+
+```{r}
+train_opts <- get_default_training_options(MOFAobject)
+train_opts$convergence_mode <- "slow"
+train_opts$seed <- 42
+
+train_opts
+```
+
+```{r}
+MOFAobject <- prepare_mofa(MOFAobject,
+  data_options = data_opts,
+  model_options = model_opts,
+  training_options = train_opts
+)
+```
+```{r}
+MOFAobject <- run_mofa(MOFAobject, use_basilisk=TRUE)
+```
+
+
+```{r}
+slotNames(MOFAobject)
+```
+
+```{r}
+names(MOFAobject@data)
+```
+
+```{r}
+dim(MOFAobject@data$Proteomics$group1)
+```
+
+```{r}
+names(MOFAobject@expectations)
+```
+```{r}
+metadata = as.data.frame(read_csv('data/metadata_shared.csv'))[,-1]
+samples_metadata(MOFAobject) <- metadata
+```
+
+
+```{r}
+plot_factor_cor(MOFAobject)
+```
+
+```{r}
+plot_variance_explained(MOFAobject, max_r2=15)
+```
+
+```{r}
+plot_variance_explained(MOFAobject, plot_total = T)[[2]]
+```
+
+
+!!!! Need to check with log normalisation of both data !!!!
+
+```{r}
+colnames(metadata)
+covariates = c("SEX","BORN","age_at_labdate", "ETHNICITY", "CAD","case")
+all(covariates %in% colnames(metadata))
+```
+
+
+```{r}
+correlate_factors_with_covariates(MOFAobject, 
+  covariates = c("SEX","BORN","age_at_labdate", "ETHNICITY", "CAD","case"), 
+  plot="log_pval"
+)
+```
+
+```{r}
+plot_factor(MOFAobject, 
+  factors = c(3,8,12), 
+  color_by = "CAD",
+  shape_by = "CAD"
+)
+```
+
+```{r}
+p <- plot_factor(MOFAobject, 
+  factors = c(3,8, 12),
+  color_by = "CAD",
+  dot_size = 3,        # change dot size
+  dodge = TRUE,           # dodge points with different colors
+  legend = FALSE,          # remove legend
+  add_violin = TRUE,      # add violin plots,
+  violin_alpha = 0.25  # transparency of violin plots
+)
+
+# The output of plot_factor is a ggplot2 object that we can edit
+p <- p + 
+  scale_color_manual(values=c("0"="black", "1"="red")) +
+  scale_fill_manual(values=c("0"="black", "1"="red"))
+
+print(p)
+```
+
+
+```{r}
+plot_factors(MOFAobject, 
+  factors = c(3, 8, 12), 
+  color_by = "CAD"
+  )
+```
+
+
+```{r}
+plot_weights(MOFAobject,
+  view = "Proteomics",
+  factor = c(3, 8, 12),
+  nfeatures = 10,     # Number of features to highlight
+  scale = TRUE,          # Scale weights from -1 to 1
+  abs = FALSE             # Take the absolute value?
+)
+```
+
+
+```{r}
+plot_top_weights(MOFAobject,
+  view = "Metabolomics",
+  factor = c(3,8),
+  nfeatures = 10
+)
+```
+
+```{r}
+plot_top_weights(MOFAobject,
+  view = "Proteomics",
+  factor = c(12),
+  nfeatures = 10
+)
+```
+
+```{r}
+set.seed(42)
+MOFAobject <- run_umap(MOFAobject)
+#MOFAobject <- run_tsne(MOFAobject)
+```
+
+```{r}
+plot_dimred(MOFAobject,
+  method = "UMAP",  # method can be either "TSNE" or "UMAP"
+  color_by = "CAD",
+  dot_size = 4
+)
+```
+
+```{r}
+plot_data_heatmap(MOFAobject,
+  view = "Proteomics",         # view of interest
+  factor = 3,             # factor of interest
+  features = 20,          # number of features to plot (they are selected by weight)
+  
+  # extra arguments that are passed to the `pheatmap` function
+  cluster_rows = TRUE, cluster_cols = FALSE,
+  show_rownames = TRUE, show_colnames = FALSE
+)
+```
+
+
+
+
+
+
+
+
+
+
+

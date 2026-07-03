@@ -1,0 +1,553 @@
+---
+title: "WGCNA"
+output: html_document
+---
+
+```{r}
+library(data.table)
+library(ggplot2)
+library(ggrepel)
+library(tidyverse)
+library(magrittr)
+library(WGCNA)
+library(Seurat)
+library(ggpubr)
+library(IMIFA)
+library(rstatix)
+```
+
+
+# metabolomics study data
+```{r}
+whole_metab_ = as.data.frame(read_csv('../data/metabolomics_study/whole/metabolomics_cereb_stroke_whole.csv'))
+rownames(whole_metab_) = whole_metab_$patient_id
+
+
+whole_classes_cereb_stroke = subset(whole_metab_, select=1:2)
+whole_metab_ = subset(whole_metab_, select=-c(1:2))
+whole_metab_ = apply(whole_metab_, 2, function(x) {
+  x[is.na(x)] <- min(x, na.rm = TRUE) / 2
+  return(x)
+})
+
+# Log scaling
+df_log2 = log10(whole_metab_)
+df_log2<-data.frame(apply(df_log2, 2, function(x) scale(x, center = TRUE, scale = FALSE)),row.names = rownames(whole_metab_))
+
+whole_metab_cereb_stroke = df_log2
+summary(whole_metab_cereb_stroke[,1:10])
+```
+
+
+
+
+
+# IDentifying Outliers
+```{r}
+gsg <-goodSamplesGenes(whole_metab_cereb_stroke)
+summary(gsg)
+gsg$allOK
+```
+
+```{r}
+sampleTree <- hclust(dist(whole_metab_cereb_stroke), method = "ward.D2") #Clustering samples based on distance and using Ward's method to minimize variance inside clusters
+
+#Setting the graphical parameters
+par(cex = 0.6);
+par(mar = c(0,4,2,0))
+
+#Plotting the cluster dendrogram
+plot(sampleTree, main = "Sample clustering to detect outliers", sub="", xlab="", cex.lab = 1.5,
+cex.axis = 1.5, cex.main = 2)
+abline(h = 18, col = "red");
+
+```
+
+```{r}
+cut.sampleTree <- cutreeStatic(sampleTree, cutHeight = 16, minSize = 10) #returns numeric vector
+#Remove outlier
+whole_metab_cereb_stroke <- whole_metab_cereb_stroke[cut.sampleTree!=0, ]
+whole_classes_cereb_stroke = whole_classes_cereb_stroke[cut.sampleTree!=0, ]
+```
+
+```{r}
+Samples <- rownames(whole_classes_cereb_stroke)
+traitRows <- match(Samples, rownames(whole_classes_cereb_stroke))
+traitVec <- as.numeric(whole_classes_cereb_stroke$group == "case")
+
+datTraits <- data.frame(case = traitVec[traitRows])
+rownames(datTraits) <- Samples
+
+Traits_cereb_stroke <- datTraits
+
+Traits_cereb_stroke
+```
+
+
+
+```{r}
+allowWGCNAThreads()
+powers = c(c(1:10), seq(from = 12, to = 20, by = 2))
+sft = pickSoftThreshold(
+  whole_metab_cereb_stroke,             # <= Input data
+  #blockSize = 30,
+  powerVector = powers,
+  networkType = "unsigned",
+  corFnc = 'bicor',
+  #corOptions = list(use = 'p', method = 'spearman'), # use spearman correlation for non linear data
+  verbose = 4
+  )
+```
+
+```{r}
+pdf("../Figures/WGCNA/sft_thres_cereb_stroke.pdf", width = 8, height = 5)
+
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+cex1 = 0.9;
+
+plot(sft$fitIndices[, 1],
+     -sign(sft$fitIndices[, 3]) * sft$fitIndices[, 2],
+     xlab = "Soft Threshold (power)",
+     ylab = "Scale Free Topology Model Fit, signed R^2",
+     pch = 16,
+     cex = 0.6,
+     main = paste("Scale independence")
+     
+)
+text(sft$fitIndices[, 1],
+     -sign(sft$fitIndices[, 3]) * sft$fitIndices[, 2],
+     labels = powers, cex = cex1, col = "red"
+)
+abline(h = 0.80, col = "red")
+plot(sft$fitIndices[, 1],
+     sft$fitIndices[, 5],
+     xlab = "Soft Threshold (power)",
+     ylab = "Mean Connectivity",
+     pch = 16,
+     cex = 0.6,
+     main = paste("Mean connectivity")
+)
+text(sft$fitIndices[, 1],
+     sft$fitIndices[, 5],
+     labels = powers,
+     cex = cex1, col = "red")
+
+dev.off()
+```
+
+
+```{r}
+picked_power = 4
+temp_cor <- cor       
+cor <- WGCNA::cor         # Force it to use WGCNA cor function (fix a namespace conflict issue)
+netwk <- blockwiseModules(whole_metab_cereb_stroke,                # <= input here
+
+                          # == Adjacency Function ==
+                          power = picked_power,                # <= power here
+                          networkType = "unsigned",
+
+                          # == Tree and Block Options ==
+                          deepSplit = 2,
+                          pamRespectsDendro = F,
+                          # detectCutHeight = 0.75,
+                          minModuleSize = 3,
+                          maxBlockSize = 4000,
+                          
+                          # Network construction
+                          corType = "bicor",
+                          maxPOutliers = 0.75,
+
+                          # == Module Adjustments ==
+                          reassignThreshold = 1e-5,
+                          mergeCutHeight = 0.25,
+                          minKMEtoStay = 0,
+
+                          # == TOM == Archive the run results in TOM file (saves time)
+                          TOMType = "unsigned",
+                          scaleTOMs = T,
+                          saveTOMs = T,
+                          saveTOMFileBase = "ER",
+                          
+
+                          # == Output Options
+                          numericLabels = T,
+                          verbose = 4)
+cor<-temp_cor
+```
+
+```{r}
+# Convert labels to colors for plotting
+moduleColors = labels2colors(netwk$colors)
+# Plot the dendrogram and the module colors underneath
+plotDendroAndColors(
+  netwk$dendrograms[[1]],
+  moduleColors,
+  "Module colors",
+  dendroLabels = FALSE,
+  hang = 0.03,
+  addGuide = TRUE,
+  guideHang = 0.05 )
+```
+
+```{r}
+table(netwk$colors)
+table(moduleColors)
+print(median(table(moduleColors)))
+```
+
+```{r}
+module_df <- data.frame(
+  gene_id = names(netwk$colors),
+  colors = netwk$colors
+)
+```
+
+
+```{r}
+MEs = netwk$MEs;
+MEs
+```
+
+
+
+```{r}
+if (!all(rownames(MEs) == rownames(Traits_cereb_stroke))) {
+  print("!!! Rownames missmatch !!!")
+}
+
+moduleTraitCor = cor(MEs, Traits_cereb_stroke, use = "p", method = "spearman");
+moduleTraitPvalue = corPvalueFisher(moduleTraitCor, nrow(MEs));
+
+```
+
+
+
+```{r}
+#Calculate the module membership and the associated p-values
+
+expressions = whole_metab_cereb_stroke
+
+if (!all(rownames(expressions) == rownames(MEs))) {
+  stop("Row mismatch ")
+}
+
+geneModuleMembership = as.data.frame(
+  cor(expressions, MEs, use = "p", method = "spearman"))
+
+MMPvalue = as.data.frame(
+  corPvalueStudent(as.matrix(geneModuleMembership), nrow(expressions)))
+
+modNames = colnames(MEs)
+colnames(geneModuleMembership) = modNames
+colnames(MMPvalue) = modNames
+
+```
+
+```{r}
+
+if (!all(rownames(moduleTraitCor) == rownames(moduleTraitPvalue))) {
+    stop(paste("Row mismatch in set", set))
+  }
+# Select significant modules with p-value < 0.05 and absolute correlation > 0.2
+top_modules = rownames(moduleTraitCor)[
+  which(moduleTraitPvalue[, "case"] < 0.05 & 
+          abs(moduleTraitCor[, "case"]) > 0.2)]
+
+for (module in top_modules){
+  print(paste0(module, ": corr = ", round(moduleTraitCor[module,"case"], 3), ", p-value = ", signif(moduleTraitPvalue[module,"case"], 3)))
+
+}
+```
+
+
+```{r}
+
+trait <- Traits_cereb_stroke
+
+if (!all(rownames(MEs) == rownames(trait))) {
+  stop(paste("Row mismatch in set", set))
+}
+
+df_plot <- MEs %>%
+  select(all_of(top_modules)) %>%      # keep only selected modules
+  mutate(
+    group = dplyr::recode(trait$case,
+                          `0` = "Control",
+                          `1` = "Case"),
+    group = factor(group, levels = c("Control", "Case"))
+  ) %>%         # add group info
+  pivot_longer(
+    -group,
+    names_to = "module",
+    values_to = "value"
+  )
+
+stats <- df_plot %>%
+  group_by(module) %>%
+  wilcox_test(value ~ group) %>%
+  left_join(
+    df_plot %>%
+      group_by(module) %>%
+      wilcox_effsize(value ~ group) %>%
+      select(module, effsize, magnitude),
+    by = "module"
+  ) %>%
+  mutate(label = paste0("p=", signif(p, 2), ", r=", round(effsize, 2)))
+
+# 2. Position y = max de chaque module pour placer le label en haut
+stats <- stats %>%
+  left_join(
+    df_plot %>%
+      group_by(module) %>%
+      summarise(y_pos = max(value, na.rm = TRUE)),
+    by = "module"
+  )
+
+
+p <- plot_boxplot_facet(
+  data      = df_plot,
+  stats     = stats,
+  facet_var = "module"
+)
+
+ggsave("../Figures/WGCNA/Modules_cereb_stroke.png", plot = p)
+
+print(p)
+
+```
+
+
+```{r}
+stats <- df_plot %>%
+  group_by(module) %>%
+  wilcox_test(value ~ group) %>%
+  left_join(
+    df_plot %>%
+      group_by(module) %>%
+      wilcox_effsize(value ~ group) %>%
+      select(module, effsize, magnitude),
+    by = "module"
+  ) %>%
+  mutate(label = paste0("p=", signif(p, 2), ", r=", round(effsize, 2)))
+
+# 2. Position y = max de chaque module pour placer le label en haut
+stats <- stats %>%
+  left_join(
+    df_plot %>%
+      group_by(module) %>%
+      summarise(y_pos = max(value, na.rm = TRUE)),
+    by = "module"
+  )
+
+
+p <- ggplot(df_plot, aes(x = group, y = value, fill = group)) +
+  geom_boxplot() +
+  facet_wrap(~ module, scales = "free_y") +
+  geom_text(
+    data = stats,
+    aes(x = 1.5, y = y_pos, label = label),
+    inherit.aes = FALSE,
+    size = 3,
+    vjust = 0
+  ) +
+  theme_bw() +
+  theme(legend.position = "none") +
+  labs(title = "Selected module eigengene expression by group")
+
+
+print(p)
+```
+
+```{r}
+colors <- c(
+  "Control" = "#A6CEE3",
+  "Case" = "#B2DF8A"
+)
+
+p <- ggplot(
+  df_plot,
+  aes(x = group, y = value, fill = group)
+) +
+
+  geom_boxplot(
+    outlier.shape = NA,
+    alpha = 0.8
+  ) +
+
+  geom_jitter(
+    aes(color = group),
+    width = 0.15,
+    size = 1,
+    alpha = 0.5
+  ) +
+
+  facet_wrap(
+    ~ module,
+    scales = "free_y"
+  ) +
+
+  geom_text(
+    data = stats,
+    aes(
+      x = 1.5,
+      y = y_pos,
+      label = label
+    ),
+    inherit.aes = FALSE,
+    size = 4
+  ) +
+
+  scale_fill_manual(values = colors) +
+  scale_color_manual(values = colors) +
+
+  theme_bw(base_size = 14) +
+
+  theme(
+    legend.position = "none",
+    strip.background = element_rect(fill = "grey90"),
+    strip.text = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  ) +
+
+  labs(
+    title = "Selected module eigengene expression by group",
+    x = "",
+    y = "Expression"
+  )
+
+#ggsave("../Figures/WGCNA/Modules_cereb_stroke.png", plot = p)
+
+p
+```
+
+
+```{r}
+signif_modules = top_modules
+WGCNA_res_whole3dat_cereb_stroke = get_top_metabolites(signif_modules, geneModuleMembership)
+nb_metab = length(unique(WGCNA_res_whole3dat_cereb_stroke$metabolite))
+nb_module = length(unique(WGCNA_res_whole3dat_cereb_stroke$module))
+print(paste0(nb_metab, " metabolites extracted in ", nb_module, " modules"))
+WGCNA_res_whole3dat_cereb_stroke
+```
+
+Idx_1368 --> Adenosine 3',5'-diphosphate closely related to ADP -> formation of blood clots
+Idx_128 -->
+
+
+```{r}
+module = "ME5"
+mm_values <- geneModuleMembership[, module]
+    
+df <- data.frame(
+  metabolite = rownames(geneModuleMembership),
+  module = module,
+  MM = mm_values
+)
+
+# rank by absolute MM
+df_top <- df[abs(df$MM) > 0.5, ]
+
+# keep top N
+#df_top <- head(df, top_n)
+
+df_top
+
+```
+
+
+
+```{r}
+top_metab = unique(WGCNA_res_whole3dat_cereb_stroke[WGCNA_res_whole3dat_cereb_stroke$module=="ME56",]$metabolite)
+
+#top_metab = df_top$metabolite
+
+if (!all(rownames(whole_metab_cereb_stroke) == rownames(trait))) {
+  stop(paste("Row mismatch in set", set))
+}
+
+df_plot <- whole_metab_cereb_stroke %>%
+  select(all_of(top_metab)) %>%      # keep only selected modules
+  mutate(group = as.factor(trait$case)) %>%         # add group info
+  pivot_longer(
+    -group,
+    names_to = "metabolite",
+    values_to = "value"
+  )
+p = ggplot(df_plot, aes(x = group, y = value, fill = group)) +
+  geom_boxplot() +
+  facet_wrap(~ metabolite, scales = "free_y") +
+  stat_compare_means(method ="wilcox.test",label="p.format",
+                     label.x.npc="center", label.y.npc="bottom") +
+  theme_bw() +
+  theme(legend.position = "none") +
+  labs(title = paste0("Selected metabolite expression"))
+
+ggsave("../Figures/WGCNA/Metab_cereb_stroke_ME56.svg", plot = p)
+print(p)
+
+```
+
+```{r}
+res <- boxplots_significant(
+  metab_data = whole_metab_cereb_stroke,
+  trait = trait,
+  metabolites = top_metab
+)
+
+#ggsave("../Figures/WGCNA/Metab_cereb_stroke_ME56.png", plot = res$plot)
+
+res$plot
+res$statistics
+res$significant_metabolites
+```
+
+
+```{r, warning=FALSE}
+hmdb_ME14 = map_ion_to_hmdb(top_metab)
+hmdb_ME14
+```
+
+```{r}
+module_df$membership = geneModuleMembership[cbind(module_df$gene_id, paste0("ME", module_df$colors))]
+modules_cereb_stroke = module_df
+modules_cereb_stroke
+```
+
+
+```{r, eval=FALSE}
+modules_of_interest = gsub("ME", "", signif_modules)
+metabs_of_interest = module_df %>%
+  subset(colors %in% c("3"))
+metabs_of_interest <- metabs_of_interest$gene_id
+
+TOM <- TOMsimilarityFromExpr(
+  set_data[[1]]$data,
+  power = picked_power
+)
+colnames(TOM) <- colnames(set_data[[1]]$data)
+rownames(TOM) <- colnames(set_data[[1]]$data)
+
+mod_TOM <- TOM[metabs_of_interest, metabs_of_interest]
+mod_names <- colnames(set_data[[1]]$data)[metabs_of_interest]
+
+cyt <- exportNetworkToCytoscape(
+  
+  mod_TOM,
+  
+  edgeFile = "CytoscapeInput-edges.txt",
+  nodeFile = "CytoscapeInput-nodes.txt",
+  
+  weighted = TRUE,
+  threshold = 0.05,
+  
+  nodeNames = mod_names,
+  
+  nodeAttr = module_df$colors[
+    module_df$colors == "3"
+  ]
+)
+```
+
+
+
+

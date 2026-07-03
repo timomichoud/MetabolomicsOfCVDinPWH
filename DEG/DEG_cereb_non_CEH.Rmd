@@ -1,0 +1,123 @@
+---
+title: "DEG"
+output: html_document
+---
+
+```{r}
+library(limma)
+library(data.table)
+library(ggplot2)
+library(tidyverse)
+library(Seurat)
+library(DESeq2)
+library(IMIFA)
+```
+
+# metab study
+
+```{r}
+metabolomics_ = as.data.frame(read_csv('data/metabolomics_study/group1/metabolomics_cereb_non_CEH_after.csv'))
+
+classes = subset(metabolomics_, select=1:2)
+metabolomics_ = subset(metabolomics_, select=-c(1:2))
+metabolomics_ = apply(metabolomics_, 2, function(x) {
+  x[is.na(x)] <- min(x, na.rm = TRUE) / 2
+  return(x)
+})
+
+#na_smhrp = rownames(metab_ccta)[!is.na(metab_ccta$soft_mixed_hrp_case)]
+#expressions = subset(expressions,select = na_smhrp)
+design = model.matrix(~ 0 + group, data = classes)
+#colnames(design) <- c(levels(classes$group))
+
+```
+
+# scaling and log transform
+```{r}
+#Standardization
+df_clean_scaled<-data.frame(apply(metabolomics_, 2, function(x) scale(x, center = TRUE, scale = TRUE)))
+#df_clean_scaled <- cbind(IID =rownames(df_intensities), df_clean_scaled)
+#df_clean_scaled <- cbind(FID =rownames(df_intensities), df_clean_scaled)
+
+#df_log<-metabolomics%>% mutate_if(is.numeric, funs(log(., base = 10)))
+df_log = log10(metabolomics_)
+#df_log<-data.frame(apply(df_log, 2, function(x) scale(x, center = TRUE, scale = FALSE)))
+#df_log = vst(df_log)
+metabolomics = t(df_log)
+```
+
+```{r}
+fit <- lmFit(metabolomics, design)
+```
+
+```{r}
+contrast.matrix <- makeContrasts(
+  Disease_vs_Control = groupcad - groupcontrol,
+  levels = design
+)
+```
+
+```{r}
+fit2 <- contrasts.fit(fit, contrast.matrix)
+fit2 <- eBayes(fit2)
+```
+
+```{r}
+DEG_res_cereb_non_CEH <- topTable(fit2, coef = "Disease_vs_Control", number = Inf)
+DEG_res_cereb_non_CEH
+```
+
+```{r}
+ggplot(DEG_res_cereb_non_CEH, aes(x = logFC, y = -log10(P.Value))) +
+  geom_point(alpha = 0.6) +
+  #geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "red") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "blue") +
+  theme_minimal() +
+  xlab("Log2 Fold Change") +
+  ylab("-log10(P.Value)")
+```
+
+```{r}
+ggplot(DEG_res_cereb_non_CEH, aes(x = logFC, y = -log10(adj.P.Val))) +
+  geom_point(aes(color = adj.P.Val < 0.05 & abs(logFC) > 1),
+             alpha = 0.8) +
+  scale_color_manual(values = c("grey70", "red")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_classic()
+```
+
+```{r}
+hist(DEG_res_cereb_non_CEH$P.Value)
+hist(DEG_res_cereb_non_CEH$adj.P.Val)
+```
+
+
+# Inference analysis
+
+```{r}
+hist(DEG_res_cereb_non_CEH$P.Value, breaks = 50)
+```
+
+
+```{r}
+qqt(fit2$t, df = fit2$df.total)
+```
+
+
+```{r}
+plotSA(fit2)
+```
+
+```{r}
+plot(fit2$Amean, fit2$residuals[,1],
+     xlab = "Fitted (Amean)",
+     ylab = "Residuals",
+     main = "Residuals vs Fitted")
+abline(h = 0, col = "red")
+```
+
+
+
+
+

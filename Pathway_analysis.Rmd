@@ -1,0 +1,31 @@
+---
+title: "Pathway_analysis"
+output: html_document
+---
+
+```{r}
+library(tidyverse)
+library(readxl)
+```
+
+```{r}
+print(excel_sheets("data/USZ_HIV_data_normalized.xlsx"))
+annotation = read_excel("data/USZ_HIV_data_normalized.xlsx", sheet = "annotation")
+annotation
+```
+
+```{r}
+ionIdx_list = WGCNA_res_cons3dat_ischem_cardio %>%
+  distinct(module, metabolite)
+#gsub("Idx_","",ionIdx_list)
+whole_id = unique(ionIdx_list$metabolite)
+#subset_id = subset(ionIdx_list, module == "ME42")$metabolite
+whole_id
+```
+
+
+```{r, warning=False}
+hmdbs = map_ion_to_hmdb(whole_id, "data/USZ_HIV_data_normalized.xlsx");
+hmdbs
+```
+

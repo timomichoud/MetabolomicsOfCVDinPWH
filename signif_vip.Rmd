@@ -1,0 +1,180 @@
+---
+title: "signif_vip"
+output: html_document
+---
+
+```{r}
+library(readr)
+library("UpSetR")
+```
+
+```{r}
+vip_all = as.data.frame(read_csv('PCA/oplsda_vip_arteriopathy.csv'))
+rownames(vip_all) = vip_all$...1
+good_vip_all = rownames(vip_all[vip_all$V1>1,])
+length(good_vip_all)
+```
+
+```{r}
+vip_arteriopathy = as.data.frame(read_csv('PCA/oplsda_vip_arteriopathy.csv'))
+rownames(vip_arteriopathy) = vip_arteriopathy$...1
+good_vip_arteriopathy = rownames(vip_arteriopathy[vip_arteriopathy$V1>1,])
+length(good_vip_arteriopathy)
+```
+
+
+```{r}
+vip_ischemic = as.data.frame(read_csv('PCA/oplsda_vip_ischemic_card.csv'))
+rownames(vip_ischemic) = vip_ischemic$...1
+good_vip_ischemic = rownames(vip_ischemic[vip_ischemic$V1>1,])
+length(good_vip_ischemic)
+```
+
+```{r}
+wilcoxon_all = as.data.frame(read_csv('wilcoxon/wilcox_all.csv'))
+rownames(wilcoxon_all) = wilcoxon_all$...1
+good_wilcoxon_all = rownames(wilcoxon_all[wilcoxon_all$FDR<0.05,])
+length(good_wilcoxon_all)
+```
+
+
+```{r}
+wilcoxon_arteriopathy = as.data.frame(read_csv('wilcoxon/wilcox_arteriopathy.csv'))
+rownames(wilcoxon_arteriopathy) = wilcoxon_arteriopathy$...1
+good_wilcoxon_arteriopathy = rownames(wilcoxon_arteriopathy[wilcoxon_arteriopathy$FDR<0.05,])
+length(good_wilcoxon_arteriopathy)
+```
+
+
+```{r}
+wilcoxon_ischemic = as.data.frame(read_csv('wilcoxon/wilcox_ischemic.csv'))
+rownames(wilcoxon_ischemic) = wilcoxon_ischemic$...1
+good_wilcoxon_ischemic = rownames(wilcoxon_ischemic[wilcoxon_ischemic$FDR<0.05,])
+length(good_wilcoxon_ischemic)
+```
+
+```{r,warning=FALSE}
+wilcoxon_all$cond = "all"
+wilcoxon_arteriopathy$cond = "arteriopathy"
+wilcoxon_ischemic$cond = "ischaemic"
+
+wilcox_table = rbind(wilcoxon_ischemic,wilcoxon_arteriopathy,wilcoxon_all)
+wilcox_table$formula = map_ion_to_label(wilcox_table$...1, excel_path = "data/annotations.xlsx",label_col = "formula")
+wilcox_table$'putative label' = map_ion_to_label(wilcox_table$...1, excel_path = "data/annotations.xlsx")
+wilcox_table
+```
+
+
+
+```{r}
+arteriopathy = rownames(subset(DEG_res_arteriopathy, adj.P.Val <0.05))
+ischem_card = rownames(subset(DEG_res_ischem_card, adj.P.Val <0.05))
+cereb_stroke = rownames(subset(DEG_res_cereb_stroke, adj.P.Val <0.05))
+thr_emb_v = rownames(subset(DEG_res_thr_emb_v, adj.P.Val <0.05))
+#cereb_non_CEH = rownames(subset(DEG_res_cereb_non_CEH, adj.P.Val <0.05))
+all = rownames(subset(DEG_res_all, adj.P.Val <0.05))
+DEG_Ids = list("Arteriopathy limma"=arteriopathy, "Ischaemic cardiopathy limma"=ischem_card, "any CE limma"=all)
+DEG_Ids = list("VTE" = thr_emb_v, "Cerebral stroke" = cereb_stroke,"Arteriopathy"=arteriopathy, "Ischaemic cardiopathy"=ischem_card, "any CE"=all)
+```
+
+```{r}
+wilcoxon_Ids = list("Arteriopathy"=good_wilcoxon_arteriopathy, "Ischaemic cardiopathy"=good_wilcoxon_iscemic_card, "any CE"=good_wilcoxon_all)
+
+
+merge = c(wilcoxon_Ids, DEG_Ids)
+set_colors <- c(
+  "#D55E00",
+  "#0072B2",
+  "#D55E00",
+  "#0072B2",
+  "#0072B2",
+  "#D55E00"
+  )
+limma_color = "#D55E00"
+wil_color = "#0072B2"
+
+
+pdf(file = "Figures/Wilcoxon/upset_plot_wil.pdf", width = 6, height=4, onefile=FALSE)
+upset(fromList(wilcoxon_Ids),
+      nsets = length(wilcoxon_Ids),
+      order.by = "freq",
+      decreasing = T,
+      mb.ratio = c(0.6, 0.4),
+      number.angles = 0,
+      text.scale = 1.4,
+      point.size = 2.8,
+      line.size = 1,
+      sets.bar.color = wil_color
+      #axis.labs.pos  = "right"
+      )
+
+dev.off()
+upset(fromList(wilcoxon_Ids), 
+      nsets = length(wilcoxon_Ids),
+      order.by = "freq", 
+      decreasing = T, 
+      mb.ratio = c(0.6, 0.4),
+      number.angles = 0, 
+      text.scale = 1.4, 
+      point.size = 2.8, 
+      line.size = 1,
+      sets.bar.color = wil_color,
+      )
+
+```
+```{r, warning=FALSE}
+ischem_inter = intersect(wilcoxon_Ids$`Ischaemic cardiopathy wilcoxon`, DEG_Ids$`Ischaemic cardiopathy limma`)
+any_inter = intersect(wilcoxon_Ids$`any CE wilcoxon`, DEG_Ids$`any CE limma`)
+
+map_ion_to_label(ischem_inter, excel_path = "data/annotations.xlsx", label_col = "formula")
+map_ion_to_label(ischem_inter, excel_path = "data/annotations.xlsx")
+```
+
+
+
+```{r}
+df_res_wil <- stack(wilcoxon_Ids) |>
+  setNames(c("metabolite", "condition"))
+df_res_wil$method='wilcoxon'
+df_res_wil
+```
+
+
+```{r, warning=FALSE}
+opls_wil_ischemic = intersect(good_vip_ischemic, good_wilcoxon_ischemic)
+opls_wil_ischemic
+map_ion_to_label(opls_wil_ischemic, excel_path = "data/annotations.xlsx", label_col = "formula")
+```
+
+```{r, warning=FALSE}
+box <- boxplots_significant(
+  metab_data = whole_metab_arteriopathy,
+  trait = Traits_arteriopathy,
+  metabolites = arteriopathy,
+  p_cutoff = 1,
+  path = "data/annotations.xlsx"
+)
+
+ggsave("Figures/DEG/Metab_arteriopathy_DEG.png", plot = box$plot)
+
+box$plot
+box$statistics
+box$significant_metabolites
+```
+
+
+```{r, warning=FALSE}
+box <- boxplots_significant(
+  metab_data = whole_metab_ischem_card,
+  trait = Traits_ischem_card,
+  metabolites = ischem_card,
+  p_cutoff = 1,
+  path = "data/annotations.xlsx"
+)
+
+ggsave("Figures/DEG/Metab_ischemic_DEG.png", plot = box$plot)
+
+box$plot
+box$statistics
+box$significant_metabolites
+```

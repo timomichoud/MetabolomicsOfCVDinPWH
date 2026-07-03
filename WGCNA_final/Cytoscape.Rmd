@@ -1,0 +1,48 @@
+---
+title: "Cytoscape"
+output: html_document
+---
+
+```{r}
+library(RCy3)
+```
+
+```{r}
+
+modules_of_interest = c("3")
+
+genes_of_interest = module_df %>%
+  subset(colors %in% modules_of_interest)
+
+expr_of_interest = t(whole_metab_thr_emb_v[,genes_of_interest$gene_id])
+expr_of_interest[1:5,1:5]
+```
+
+```{r}
+TOM = TOMsimilarityFromExpr(t(expr_of_interest),power = picked_power)
+row.names(TOM) = row.names(expr_of_interest)
+colnames(TOM) = row.names(expr_of_interest)
+```
+
+```{r}
+edge_list = data.frame(TOM) %>%
+  mutate(
+    gene1 = row.names(.)
+  ) %>%
+  pivot_longer(-gene1) %>%
+  dplyr::rename(gene2 = name, correlation = value) %>%
+  unique() %>%
+  subset(!(gene1==gene2)) %>%
+  mutate(
+    module1 = module_df[gene1,]$colors,
+    module2 = module_df[gene2,]$colors
+  )
+head(edge_list)
+```
+
+```{r}
+write_delim(edge_list,
+            file = "edgelist_thr_emb_v_3.tsv",
+            delim = "\t")
+```
+

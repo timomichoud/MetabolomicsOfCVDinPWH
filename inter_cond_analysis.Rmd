@@ -1,0 +1,299 @@
+---
+title: "inter_cond_analysis"
+output: html_document
+---
+
+```{r}
+library("eulerr")
+library("UpSetR")
+```
+
+
+```{r, warning=FALSE}
+res_WGCNA_ischem_card <- boxplots_significant(
+  metab_data = whole_metab_ischem_card,
+  path = "data/annotations.xlsx",
+  trait = Traits_ischem_card,
+  metabolites = WGCNA_res_whole3dat_ischem_card$metabolite
+)
+
+res_WGCNA_ischem_card
+
+
+```
+
+```{r, warning=FALSE}
+res_WGCNA_thr_emb_v <- boxplots_significant(
+  metab_data = whole_metab_thr_emb_v,
+  path = "data/annotations.xlsx",
+  trait = Traits_thr_emb_v,
+  metabolites = WGCNA_res_whole3dat_thr_emb_v$metabolite
+)
+```
+
+```{r}
+#arteriopathy = unique(WGCNA_r$metabolite)
+ischem_card = unique(res_WGCNA_ischem_card$statistics$metabolite)
+#cereb_stroke = unique(WGCNA_res_whole3dat_cereb_stroke$metabolite)
+thr_emb_v = unique(res_WGCNA_thr_emb_v$statistics$metabolite)
+#cereb_non_CEH = unique(WGCNA_res_cereb_non_CEH$metabolite)
+#all = unique(WGCNA_all$metabolite)
+WGCNA_Ids = list("ischem_card"=ischem_card, "thr_emb_v"=thr_emb_v) 
+#names(WGCNA_Ids) <- paste0("WGCNA_", names(WGCNA_Ids))
+
+WGCNA_Ids
+
+```
+
+```{r, warning=FALSE}
+thr_emb_v
+map_ion_to_label(thr_emb_v, excel_path="data/annotations.xlsx",label_col = "formula")
+map_ion_to_label(thr_emb_v, excel_path="data/annotations.xlsx")
+```
+
+```{r}
+df_res_WGCNA <- stack(WGCNA_Ids) |>
+  setNames(c("metabolite", "condition"))
+df_res_WGCNA$method='WGCNA'
+df_res_WGCNA
+
+```
+
+
+
+```{r}
+arteriopathy = rownames(subset(DEG_res_arteriopathy, adj.P.Val <0.05))
+ischem_card = rownames(subset(DEG_res_ischem_card, adj.P.Val <0.05))
+cereb_stroke = rownames(subset(DEG_res_cereb_stroke, adj.P.Val <0.05))
+thr_emb_v = rownames(subset(DEG_res_thr_emb_v, adj.P.Val <0.05))
+#cereb_non_CEH = rownames(subset(DEG_res_cereb_non_CEH, adj.P.Val <0.05))
+all = rownames(subset(DEG_res_all, adj.P.Val <0.05))
+DEG_Ids = list("Arteriopathy"=arteriopathy, "Ischemic cardiopathy"=ischem_card, "Cerebral stroke"=cereb_stroke, "VTE"=thr_emb_v, "any CE"=all)
+#names(DEG_Ids) <- paste0(names(DEG_Ids), " DA")
+```
+
+```{r}
+df_res_DA <- stack(DEG_Ids) |>
+  setNames(c("metabolite", "condition"))
+df_res_DA$method='limma'
+df_res_DA
+```
+
+```{r}
+merged_res = rbind(df_res_DA, df_res_wil, df_res_WGCNA)
+merged_res$formula = map_ion_to_label(merged_res$metabolite, excel_path = "data/annotations.xlsx",label_col = "formula")
+merged_res$'putative label' = map_ion_to_label(merged_res$metabolite, excel_path = "data/annotations.xlsx")
+merged_res
+write.csv(merged_res, "whole_results_metabolites.csv", row.names = FALSE)
+```
+
+
+
+```{r, warning=FALSE}
+box <- boxplots_significant(
+  
+  metab_data = whole_metab_arteriopathy,
+  trait = Traits_arteriopathy,
+  metabolites = DEG_Ids$`Arteriopathy DA`,
+  p_cutoff = 1,
+  path = "data/annotations.xlsx"
+)
+
+#ggsave("../Figures/DEG/Metab_arteriopathy_ns.png", plot = box$plot)
+
+box$plot
+box$statistics
+box$significant_metabolites
+```
+
+
+
+```{r,warning=FALSE}
+all
+map_ion_to_label(all, excel_path="data/annotations.xlsx",label_col = "formula")
+map_ion_to_label(all, excel_path="data/annotations.xlsx")
+```
+
+
+```{r}
+all = c("Idx_742", "Idx_412", "Idx_60", "Idx_526", "Idx_1769", "Idx_1890", "Idx_1743", "Idx_114", "Idx_1838", "Idx_1916", "Idx_1915", "Idx_1909", "Idx_1910", "Idx_1908", "Idx_1476")
+
+arteriopathy = c("Idx_742", "Idx_412", "Idx_526", "Idx_60", "Idx_741", "Idx_114", "Idx_1255", "Idx_664", "Idx_1769", "Idx_1743", "Idx_1195", "Idx_247", "Idx_1902", "Idx_1186", "Idx_1890")
+
+ischem_card = c("Idx_742", "Idx_114", "Idx_526", "Idx_1458", "Idx_1186", "Idx_1517", "Idx_590", "Idx_811", "Idx_746", "Idx_868", "Idx_808", "Idx_517", "Idx_1910", "Idx_1415", "Idx_1908")
+
+cereb_stroke = c("Idx_1185", "Idx_526", "Idx_584", "Idx_742", "Idx_412", "Idx_426", "Idx_868", "Idx_741", "Idx_1573", "Idx_1245", "Idx_416", "Idx_508", "Idx_1902", "Idx_103", "Idx_60")
+
+thr_emb_v = c("Idx_566", "Idx_1516", "Idx_626", "Idx_815", "Idx_702", "Idx_1277", "Idx_920", "Idx_1681", "Idx_1680", "Idx_1538", "Idx_1572", "Idx_806", "Idx_1517", "Idx_931", "Idx_286")
+
+
+OPLS_Ids = list("arteriopathy"=arteriopathy, "ischem_card"=ischem_card, "cereb_stroke"=cereb_stroke, "thr_emb_v"=thr_emb_v, "all"=all)
+names(OPLS_Ids) <- paste0("OPLS_", names(OPLS_Ids))
+```
+
+```{r}
+# all = c("Idx_742", "Idx_412", "Idx_60", "Idx_526", "Idx_1769", "Idx_1890", "Idx_1743", "Idx_114", "Idx_1838", "Idx_1916", "Idx_1915", "Idx_1909", "Idx_1910", "Idx_1908", "Idx_1476")
+# 
+# arteriopathy = c("Idx_742", "Idx_412", "Idx_526", "Idx_60", "Idx_741", "Idx_114", "Idx_1255", "Idx_664", "Idx_1769", "Idx_1743", "Idx_1195", "Idx_247", "Idx_1902", "Idx_1186", "Idx_1890")
+# 
+# ischem_card = c("Idx_742", "Idx_114", "Idx_526", "Idx_1458", "Idx_1186", "Idx_1517", "Idx_590", "Idx_811", "Idx_746", "Idx_868", "Idx_808", "Idx_517", "Idx_1910", "Idx_1415", "Idx_1908")
+# 
+# cereb_stroke = c("Idx_1185", "Idx_526", "Idx_584", "Idx_742", "Idx_412", "Idx_426", "Idx_868", "Idx_741", "Idx_1573", "Idx_1245", "Idx_416", "Idx_508", "Idx_1902", "Idx_103", "Idx_60")
+# 
+# thr_emb_v = c("Idx_566", "Idx_1516", "Idx_626", "Idx_815", "Idx_702", "Idx_1277", "Idx_920", "Idx_1681", "Idx_1680", "Idx_1538", "Idx_1572", "Idx_806", "Idx_1517", "Idx_931", "Idx_286")
+# 
+# 
+# wilcoxon_Ids = list("arteriopathy"=arteriopathy, "ischem_card"=ischem_card, "cereb_stroke"=cereb_stroke, "thr_emb_v"=thr_emb_v, "all"=all)
+# names(OPLS_Ids) <- paste0("wilcoxon_", names(OPLS_Ids))
+```
+
+
+```{r}
+#euler(OPLS_Ids)
+fit_ids <- euler(OPLS_Ids, shape = "ellipse")
+counts <- fit_ids$original.values
+cols <- colorRampPalette(c("white", "red"))(100)[
+  as.numeric(cut(counts / max(counts), breaks = 100))
+]
+
+#plot(fit_ids, fills = list(fill = cols), quantities = TRUE)
+plot(fit_ids,quantities = TRUE)
+```
+
+
+```{r}
+
+pdf(file = "Figures/DEG/upset_plot_DEG.pdf", width = 6, height=4, onefile=FALSE)
+upset(fromList(DEG_Ids), 
+      nsets = length(DEG_Ids), 
+      order.by = "freq", 
+      decreasing = T, 
+      mb.ratio = c(0.6, 0.4),
+      number.angles = 0, 
+      text.scale = 1.4, 
+      point.size = 2.8, 
+      line.size = 1
+      )
+dev.off()
+upset(fromList(DEG_Ids), 
+      nsets = length(DEG_Ids),
+      order.by = "freq", 
+      decreasing = T, 
+      mb.ratio = c(0.6, 0.4),
+      number.angles = 0, 
+      text.scale = 1.4, 
+      point.size = 2.8, 
+      line.size = 1
+      )
+
+```
+
+
+```{r}
+data.frame(sort(fit_ids$original.values, decreasing = TRUE))
+```
+
+```{r}
+Reduce(intersect, list(all,thr_emb_v,arteriopathy, ischem_card))
+```
+
+```{r, warning=FALSE}
+map_ion_to_label(opls_wil_Ids,excel_path = "data/annotations.xlsx", label_col = "formula")
+map_ion_to_label(opls_wil_Ids,excel_path = "data/annotations.xlsx")
+```
+
+
+```{r}
+combined <- c(WGCNA_Ids, DEG_Ids)
+combined$opls_wil_Ids = opls_wil_Ids
+combined
+```
+
+```{r}
+par(mar=c(8,5,4,2))
+
+fit_ids <- euler(combined, shape = "ellipse")
+counts <- fit_ids$original.values
+cols <- colorRampPalette(c("white", "red"))(100)[
+  as.numeric(cut(counts / max(counts), breaks = 100))
+]
+
+plot(fit_ids, fills = list(fill = cols), quantities = TRUE)
+plot(fit_ids,quantities = TRUE)
+```
+
+```{r}
+#png(file = "Figures/DEG_vs_WGCNA.png")
+upset(fromList(combined), 
+      nsets = length(combined), 
+      order.by = "freq", 
+      decreasing = T, 
+      mb.ratio = c(0.6, 0.4),
+      number.angles = 0, 
+      text.scale = 1.1, 
+      point.size = 2.8, 
+      line.size = 1
+      )
+#dev.off()
+```
+
+```{r}
+print(intersect(opls_wil_Ids, combined$DEG_ischem_card))
+print(intersect(opls_wil_Ids, combined$WGCNA_ischem_card))
+```
+
+
+
+```{r}
+#cons_arteriopathy = unique(WGC$metabolite)
+cons_ischem_card = unique(WGCNA_res_cons3dat_ischem_cardio_test$metabolite)
+cons_cereb_stroke = unique(WGCNA_res_cons3dat_cereb_stroke$metabolite)
+cons_thr_emb_v = unique(WGCNA_res_cons3dat_thr_emb_v$metabolite)
+#cons_cereb_non_CEH = unique(WGCNA_res_cereb_non_CEH$metabolite)
+#cons_all = unique(WGCNA_all$metabolite)
+cons_WGCNA_Ids = list("cons_ischem_card"=cons_ischem_card, "cons_cereb_stroke"=cons_cereb_stroke, "cons_thr_emb_v"=cons_thr_emb_v)
+cons_WGCNA_Ids
+```
+
+```{r}
+fit_ids <- euler(cons_WGCNA_Ids, shape = "ellipse")
+counts <- fit_ids$original.values
+cols <- colorRampPalette(c("white", "red"))(100)[
+  as.numeric(cut(counts / max(counts), breaks = 100))
+]
+
+plot(fit_ids, fills = list(fill = cols), quantities = TRUE)
+plot(fit_ids,quantities = TRUE)
+```
+
+```{r}
+all_ids = append(WGCNA_Ids, cons_WGCNA_Ids)
+all_ids
+```
+
+```{r}
+fit_ids <- euler(all_ids, shape = "ellipse")
+counts <- fit_ids$original.values
+cols <- colorRampPalette(c("white", "red"))(100)[
+  as.numeric(cut(counts / max(counts), breaks = 100))
+]
+
+plot(fit_ids, fills = list(fill = cols), quantities = TRUE)
+plot(fit_ids,quantities = TRUE)
+```
+
+```{r}
+upset(fromExpression(fit_ids$original.values), 
+      nsets = 9, 
+      order.by = "freq", 
+      decreasing = T, 
+      mb.ratio = c(0.6, 0.4),
+      number.angles = 0, 
+      text.scale = 1.1, 
+      point.size = 2.8, 
+      line.size = 1
+      )
+```
+
+
+

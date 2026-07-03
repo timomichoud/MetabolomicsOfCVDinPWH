@@ -1,0 +1,117 @@
+---
+title: "WGCNAvsLioness"
+output: html_document
+---
+
+```{r}
+library(dplyr)
+library(VennDiagram)
+library(eulerr)
+```
+
+```{r}
+lioness_res = lioness_cereb_stroke
+lioness_res
+```
+
+```{r}
+lioness_list = split(lioness_res$metabolite, lioness_res$community)
+lioness_list
+```
+
+
+```{r}
+WGCNA_res = WGCNA_res_whole3dat_cereb_stroke
+WGCNA_res = unique(WGCNA_res[c("metabolite", "module")])
+```
+
+```{r}
+best_module_ids = split(WGCNA_res$metabolite, WGCNA_res$module)
+best_module_ids
+```
+
+```{r}
+WGCNA_all_modules = modules_cereb_stroke
+WGCNA_all_modules$gene_id = gsub("_", "", WGCNA_all_modules$gene_id)
+modules_list = split(WGCNA_all_modules$gene_id, WGCNA_all_modules$colors)
+modules_list[1:2]
+```
+
+```{r}
+mat <- outer(
+  names(lioness_list), names(modules_list),
+  FUN = Vectorize(function(a, b) length(intersect(lioness_list[[a]], modules_list[[b]])))
+)
+rownames(mat) <- names(lioness_list)
+colnames(mat) <- names(modules_list)
+```
+
+```{r}
+df <- melt(mat, varnames = c("lionness", "WGCNA"), value.name = "n_common")
+df$label <- paste0(df$n_common)
+```
+
+```{r}
+p <- ggplot(df, aes(x = lionness, y = WGCNA, fill = n_common)) +
+  geom_tile(color = "white", linewidth = 0.6) +
+  geom_text(aes(label = label), size = 3.5, color = "white", fontface = "bold") +
+  scale_fill_gradient(
+    low  = "#E6F1FB",
+    high = "#042C53",
+    name = "Métabolites\nen commun"
+  ) +
+  scale_x_discrete(position = "top") +
+  labs(
+    title    = "Métabolites en commun entre les deux listes",
+    subtitle = "Valeur = nombre de métabolites partagés",
+    x = NULL, y = NULL
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    axis.text.x      = element_text(angle = 30, hjust = 0, vjust = 0),
+    axis.text.y      = element_text(hjust = 1),
+    panel.grid       = element_blank(),
+    plot.title       = element_text(face = "bold", size = 13),
+    plot.subtitle    = element_text(color = "grey50", size = 10),
+    legend.position  = "right"
+  )
+ 
+print(p)
+
+# Ajouter les titres d'axes via grid
+#grid.newpage()
+pushViewport(viewport(x = 0.55, y = 0.52, width = 0.85, height = 0.85))
+grid.draw(p$gtable)
+popViewport()
+
+grid.text("Groupe B", x = 0.55, y = 0.02, gp = gpar(fontsize = 11, fontface = "bold"))
+grid.text("Groupe A", x = 0.02, y = 0.45, rot = 90, gp = gpar(fontsize = 11, fontface = "bold"))
+```
+
+```{r}
+library(pheatmap)
+mat_filtered <- mat[rowSums(mat) > 0, colSums(mat) > 0]
+p <- pheatmap(
+  mat_filtered,
+  color            = colorRampPalette(c("#E6F1FB", "#042C53"))(50),
+  display_numbers  = TRUE,
+  number_format    = "%d",
+  fontsize_number  = 10,
+  cluster_rows     = TRUE,
+  cluster_cols     = TRUE,
+  border_color     = "white",
+  main             = "Shared metabolites"
+)
+
+grid.newpage()
+pushViewport(viewport(x = 0.55, y = 0.52, width = 0.85, height = 0.85))
+grid.draw(p$gtable)
+popViewport()
+
+grid.text("Modules WGCNA", x = 0.55, y = 0.02, gp = gpar(fontsize = 11, fontface = "bold"))
+grid.text("Groups Lioness", x = 0.02, y = 0.45, rot = 90, gp = gpar(fontsize = 11, fontface = "bold"))
+```
+
+
+
+
